@@ -80,7 +80,14 @@ class _HomePageState extends State<_HomePage> {
         tabs: _tabs,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        // المحتوى يمتد خلف الشريط العلوي والسفلي، فنضيف مسافة تنزّله تحتهما
+        // (هذا يحل مشكلة أن الزر كان تحت شريط العنوان ولا يستقبل الضغط).
+        padding: EdgeInsets.fromLTRB(
+          20,
+          MediaQuery.paddingOf(context).top + 44 + 20,
+          20,
+          MediaQuery.paddingOf(context).bottom + 120,
+        ),
         child: _tab == 0
             ? _controls()
             : Padding(
