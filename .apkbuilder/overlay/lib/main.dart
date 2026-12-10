@@ -105,12 +105,10 @@ class _HomePageState extends State<_HomePage> {
         // الزر الذي يتحول إلى قائمة
         Align(
           alignment: AlignmentDirectional.centerEnd,
-          child: GlassMenu(
-            autoAdjustToScreen: true,
-            triggerBuilder: (context, toggleMenu) => GlassIconButton(
-              icon: const Icon(CupertinoIcons.ellipsis),
-              onPressed: toggleMenu,
-            ),
+          // الزر نفسه يتحول (Morph) إلى القائمة
+          child: GlassPullDownButton(
+            icon: const Icon(CupertinoIcons.ellipsis),
+            semanticLabel: 'المزيد',
             items: [
               GlassMenuItem(
                 title: widget.dark ? 'الوضع الفاتح' : 'الوضع الداكن',
