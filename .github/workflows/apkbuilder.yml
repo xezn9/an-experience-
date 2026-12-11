@@ -1,4 +1,4 @@
-# ملف مُولَّد تلقائياً بواسطة ApkBuilder (Flutter) — يُستبدل عند كل بناء، لا تعدّله يدوياً.
+# ملف مُولَّد تلقائياً بواسطة ApkBuilder (Android (Gradle)) — يُستبدل عند كل بناء، لا تعدّله يدوياً.
 name: ApkBuilder
 on:
   workflow_dispatch:
@@ -71,20 +71,56 @@ jobs:
           printf "$LIC" | sudo tee -a "$SDK/licenses/android-sdk-license" > /dev/null
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-      - name: 'إعداد Flutter'
-        uses: subosito/flutter-action@v2
-        with:
-          channel: 'stable'
-          cache: 'true'
-      - name: 'إنشاء منصة أندرويد'
+      - name: 'إعداد Gradle'
+        uses: gradle/actions/setup-gradle@v4
+      - name: 'تسريع Gradle'
         working-directory: 'project/'
         run: |
-          flutter create --platforms=android --project-name liquid_glass_app .
-      - name: 'تنزيل الحزم'
-        working-directory: 'project/'
-        run: |
-          flutter pub get
-      - name: 'تجهيز توقيع Release'
+          python3 - <<'PY' || true
+          import os, re
+          try:
+              home = os.environ.get('GRADLE_USER_HOME') or os.path.join(os.path.expanduser('~'), '.gradle')
+              os.makedirs(home, exist_ok=True)
+              props, multi = {}, set()
+              try:
+                  with open('gradle.properties', encoding='utf-8', errors='replace') as f:
+                      raw = f.read()
+              except OSError:
+                  raw = ''
+              for ln in raw.splitlines():
+                  t = ln.strip()
+                  if not t or t[0] in '#!':
+                      continue
+                  m = re.match(r'^([A-Za-z0-9_.\-]+)\s*[=:]\s*(.*)$', t)
+                  if m:
+                      props[m.group(1)] = m.group(2)
+                      if m.group(2).endswith('\\'):
+                          multi.add(m.group(1))
+              add = []
+              for k, v in (('org.gradle.parallel', 'true'), ('org.gradle.vfs.watch', 'false')):
+                  if k not in props:
+                      add.append(k + '=' + v)
+              key = 'org.gradle.jvmargs'
+              if key not in multi:
+                  cur = props.get(key)
+                  if cur is None:
+                      add.append(key + '=-Xmx3g -Dfile.encoding=UTF-8')
+                  else:
+                      m = re.search(r'-Xmx(\d+)([kKmMgG]?)', cur)
+                      if m:
+                          mult = {'k': 1 / 1024, 'm': 1, 'g': 1024, '': 1 / 1048576}[m.group(2).lower()]
+                          if int(m.group(1)) * mult < 2048:
+                              add.append(key + '=' + cur[:m.start()] + '-Xmx3g' + cur[m.end():])
+                      else:
+                          add.append(key + '=' + cur + ' -Xmx3g')
+              if add:
+                  with open(os.path.join(home, 'gradle.properties'), 'a', encoding='utf-8') as f:
+                      f.write('\n# apkbuilder speed\n' + '\n'.join(add) + '\n')
+              print('تسريع Gradle:', '; '.join(add) if add else 'لا تغيير (إعدادات المشروع كافية)')
+          except Exception as e:
+              print('تخطي تسريع Gradle:', e)
+          PY
+      - name: 'تجهيز وضع Release (تصغير الحجم)'
         run: |
           D="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$D"
@@ -98,7 +134,11 @@ jobs:
                   if (android != null && p.plugins.hasPlugin('com.android.application')) {
                       def rel = android.buildTypes.findByName('release')
                       if (rel != null) {
-                          rel.signingConfig = android.signingConfigs.getByName('debug')
+                          rel.minifyEnabled = true
+                          rel.shrinkResources = true
+                          rel.proguardFiles(android.getDefaultProguardFile('proguard-android-optimize.txt'))
+                          def dbg = android.buildTypes.findByName('debug')
+                          rel.signingConfig = (dbg != null && dbg.signingConfig != null) ? dbg.signingConfig : android.signingConfigs.getByName('debug')
                       }
                   }
               }
@@ -107,12 +147,17 @@ jobs:
       - name: 'بناء APK (Release)'
         working-directory: 'project/'
         run: |
-          flutter build apk --release --no-tree-shake-icons
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            ./gradlew assembleRelease --stacktrace
+          else
+            gradle assembleRelease --stacktrace
+          fi
       - name: 'رفع ملف APK'
         uses: actions/upload-artifact@v4
         with:
           name: 'apk'
-          path: 'project//build/app/outputs/flutter-apk/*.apk'
+          path: 'project//**/build/outputs/apk/**/*.apk'
           if-no-files-found: 'error'
           compression-level: '0'
           retention-days: '1'
